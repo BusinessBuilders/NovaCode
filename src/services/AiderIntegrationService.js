@@ -1,6 +1,11 @@
-const { spawn } = require('child_process');
-const path = require('path');
-const chalk = require('chalk');
+import { spawn } from 'child_process';
+import path from 'path';
+import chalk from 'chalk';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 /**
  * NovaCode Aider Integration Service
@@ -275,4 +280,4 @@ class AiderIntegrationService {
   }
 }
 
-module.exports = AiderIntegrationService;
+export { AiderIntegrationService };
