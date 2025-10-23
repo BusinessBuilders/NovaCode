@@ -4,6 +4,9 @@ import { FileManager } from './services/FileManager.js';
 import { AiderBridge } from './services/AiderBridge.js';
 import { TerminalUI } from './components/TerminalUI.js';
 import { AutoCompleter } from './services/AutoCompleter.js';
+import { WebSearchService } from './services/WebSearchService.js';
+import { GitHubService } from './services/GitHubService.js';
+import { MCPService } from './services/MCPService.js';
 import path from 'path';
 import fs from 'fs/promises';
 
@@ -15,6 +18,8 @@ export class NovaCodeCLI {
       model: 'claude-3-5-sonnet-20241022',
       verbose: false,
       search: false,
+      webSearch: false,
+      mcpServer: false,
       ...options
     };
 
@@ -22,6 +27,11 @@ export class NovaCodeCLI {
     this.aiderBridge = new AiderBridge(this.options);
     this.terminalUI = new TerminalUI();
     this.autoCompleter = new AutoCompleter(this.fileManager);
+    
+    // Enhanced services
+    this.webSearch = new WebSearchService();
+    this.githubService = new GitHubService();
+    this.mcpService = this.options.mcpServer ? new MCPService({ rootDir: this.options.dir }) : null;
     
     this.currentFiles = new Set();
     this.isRunning = true;
@@ -96,7 +106,7 @@ export class NovaCodeCLI {
           message: chalk.blue('nova>'),
         });
 
-        if (this.handleCommands(userInput)) {
+        if (await this.handleCommands(userInput)) {
           continue;
         }
 
@@ -122,7 +132,7 @@ export class NovaCodeCLI {
     console.log(chalk.yellow('👋 Goodbye!'));
   }
 
-  handleCommands(input) {
+  async handleCommands(input) {
     if (input.startsWith('/')) {
       const [command, ...args] = input.slice(1).split(' ');
       
@@ -141,7 +151,7 @@ export class NovaCodeCLI {
           return true;
           
         case 'search':
-          this.interactiveFileSearch();
+          await this.interactiveFileSearch();
           return true;
           
         case 'add':
@@ -153,6 +163,41 @@ export class NovaCodeCLI {
         case 'remove':
           if (args.length > 0) {
             this.removeFile(args[0]);
+          }
+          return true;
+          
+        case 'web':
+        case 'websearch':
+          if (args.length > 0) {
+            await this.handleWebSearch(args.join(' '));
+          } else {
+            console.log(chalk.red('Usage: /web <search query>'));
+          }
+          return true;
+          
+        case 'code':
+          if (args.length > 0) {
+            await this.handleCodeSearch(args.join(' '));
+          } else {
+            console.log(chalk.red('Usage: /code <search query>'));
+          }
+          return true;
+          
+        case 'docs':
+          if (args.length > 0) {
+            await this.handleDocsSearch(args.join(' '));
+          } else {
+            console.log(chalk.red('Usage: /docs <search query>'));
+          }
+          return true;
+          
+        case 'gh':
+        case 'github':
+          if (args.length >= 2) {
+            await this.handleGitHub(args[0], args.slice(1));
+          } else {
+            console.log(chalk.red('Usage: /github <action> <args>'));
+            console.log(chalk.gray('Actions: repos, prs, issues, search'));
           }
           return true;
           
@@ -184,12 +229,21 @@ export class NovaCodeCLI {
 
   showHelp() {
     console.log(chalk.blue('\n🔧 NovaCode Commands:'));
-    console.log(chalk.gray('  /help     - Show this help'));
-    console.log(chalk.gray('  /files    - Show current files in context'));
-    console.log(chalk.gray('  /search   - Interactive file search'));
-    console.log(chalk.gray('  /add <file> - Add file to context'));
+    console.log(chalk.gray('  /help          - Show this help'));
+    console.log(chalk.gray('  /files         - Show current files in context'));
+    console.log(chalk.gray('  /search        - Interactive file search'));
+    console.log(chalk.gray('  /add <file>    - Add file to context'));
     console.log(chalk.gray('  /remove <file> - Remove file from context'));
-    console.log(chalk.gray('  /exit     - Exit NovaCode'));
+    console.log(chalk.blue('\n🌐 Web & Search Commands:'));
+    console.log(chalk.gray('  /web <query>   - Search the web'));
+    console.log(chalk.gray('  /code <query>  - Search for code examples'));
+    console.log(chalk.gray('  /docs <query>  - Search documentation'));
+    console.log(chalk.blue('\n🐙 GitHub Commands:'));
+    console.log(chalk.gray('  /github repos <query>     - Search repositories'));
+    console.log(chalk.gray('  /github prs <owner/repo>  - List pull requests'));
+    console.log(chalk.gray('  /github issues <owner/repo> - List issues'));
+    console.log(chalk.blue('\n⚙️  System Commands:'));
+    console.log(chalk.gray('  /exit          - Exit NovaCode'));
     console.log();
   }
 
@@ -213,5 +267,97 @@ export class NovaCodeCLI {
   removeFile(filename) {
     this.currentFiles.delete(filename);
     console.log(chalk.yellow(`✗ Removed ${filename}`));
+  }
+
+  async handleWebSearch(query) {
+    console.log(chalk.blue(`🔍 Searching web: "${query}"`));
+    try {
+      const results = await this.webSearch.search(query, { maxResults: 5 });
+      console.log(this.webSearch.formatResults(results));
+    } catch (error) {
+      console.error(chalk.red(`Web search error: ${error.message}`));
+    }
+  }
+
+  async handleCodeSearch(query) {
+    console.log(chalk.blue(`💻 Searching code: "${query}"`));
+    try {
+      const results = await this.webSearch.searchCode(query, null, { maxResults: 5 });
+      console.log(this.webSearch.formatResults(results));
+    } catch (error) {
+      console.error(chalk.red(`Code search error: ${error.message}`));
+    }
+  }
+
+  async handleDocsSearch(query) {
+    console.log(chalk.blue(`📚 Searching docs: "${query}"`));
+    try {
+      const results = await this.webSearch.searchDocs(query, null, { maxResults: 5 });
+      console.log(this.webSearch.formatResults(results));
+    } catch (error) {
+      console.error(chalk.red(`Documentation search error: ${error.message}`));
+    }
+  }
+
+  async handleGitHub(action, args) {
+    try {
+      switch (action) {
+        case 'repos':
+          if (args.length > 0) {
+            const query = args.join(' ');
+            console.log(chalk.blue(`🔍 Searching GitHub repos: "${query}"`));
+            const results = await this.githubService.searchRepositories(query, { per_page: 5 });
+            console.log(this.githubService.formatRepositories(results));
+          } else {
+            console.log(chalk.blue('📦 Your repositories:'));
+            const results = await this.githubService.getCurrentUserRepos({ per_page: 10 });
+            console.log(this.githubService.formatRepositories(results));
+          }
+          break;
+          
+        case 'prs':
+          if (args.length >= 1) {
+            const [ownerRepo] = args;
+            const [owner, repo] = ownerRepo.split('/');
+            if (owner && repo) {
+              console.log(chalk.blue(`🔀 Pull requests for ${owner}/${repo}:`));
+              const results = await this.githubService.listPullRequests(owner, repo);
+              console.log(this.githubService.formatPullRequests(results));
+            } else {
+              console.log(chalk.red('Usage: /github prs <owner/repo>'));
+            }
+          }
+          break;
+          
+        case 'issues':
+          if (args.length >= 1) {
+            const [ownerRepo] = args;
+            const [owner, repo] = ownerRepo.split('/');
+            if (owner && repo) {
+              console.log(chalk.blue(`🐛 Issues for ${owner}/${repo}:`));
+              const results = await this.githubService.listIssues(owner, repo);
+              console.log(this.githubService.formatIssues(results));
+            } else {
+              console.log(chalk.red('Usage: /github issues <owner/repo>'));
+            }
+          }
+          break;
+          
+        case 'search':
+          if (args.length > 0) {
+            const query = args.join(' ');
+            console.log(chalk.blue(`🔍 Searching GitHub code: "${query}"`));
+            const results = await this.githubService.searchCode(query, { per_page: 5 });
+            console.log('Search results:', results);
+          }
+          break;
+          
+        default:
+          console.log(chalk.red(`Unknown GitHub action: ${action}`));
+          console.log(chalk.gray('Available actions: repos, prs, issues, search'));
+      }
+    } catch (error) {
+      console.error(chalk.red(`GitHub error: ${error.message}`));
+    }
   }
 }
