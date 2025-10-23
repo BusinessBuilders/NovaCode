@@ -17,3 +17,7 @@ aider/_version.py
 .gitattributes
 tmp.benchmarks/
 .docker_bash_historynode_modules/
+
+node_modules/
+*.log
+.env*
