@@ -5,6 +5,8 @@ import { AiderBridge } from './services/AiderBridge.js';
 import { TerminalUI } from './components/TerminalUI.js';
 import { AutoCompleter } from './services/AutoCompleter.js';
 import { WebSearchService } from './services/WebSearchService.js';
+import { EnhancedWebSearchService } from './services/EnhancedWebSearchService.js';
+import { TerminalUIService } from './services/TerminalUIService.js';
 import { GitHubService } from './services/GitHubService.js';
 import { MCPService } from './services/MCPService.js';
 import { IntentDetector } from './services/IntentDetector.js';
@@ -29,8 +31,9 @@ export class NovaCodeCLI {
     this.terminalUI = new TerminalUI();
     this.autoCompleter = new AutoCompleter(this.fileManager);
     
-    // Enhanced services
-    this.webSearch = new WebSearchService();
+    // Enhanced services with professional libraries
+    this.webSearch = new EnhancedWebSearchService(); // Uses google-it, got, crawlee
+    this.ui = new TerminalUIService(); // Beautiful terminal UI with boxen, tables, figlet
     this.githubService = new GitHubService();
     this.mcpService = this.options.mcpServer ? new MCPService({ rootDir: this.options.dir }) : null;
     this.intentDetector = new IntentDetector();
@@ -40,10 +43,17 @@ export class NovaCodeCLI {
   }
 
   async start() {
-    console.log(chalk.cyan('━'.repeat(60)));
-    console.log(chalk.blue.bold('  NovaCode - AI Pair Programming'));
-    console.log(chalk.gray(`  Enhanced with Claude & Copilot features`));
-    console.log(chalk.cyan('━'.repeat(60)));
+    // Show beautiful welcome banner
+    const banner = await this.ui.createWelcomeBanner();
+    console.log(banner);
+
+    // Show initial status
+    const statusBox = this.ui.createInfoBox(
+      '🚀 Ready for AI Pair Programming',
+      '• Auto-file access enabled\n• Enhanced web search ready\n• GitHub integration active\n• Content reading available\n\nType your request or /help for commands',
+      'feature'
+    );
+    console.log(statusBox);
     
     // Auto-scan current directory for files
     if (this.options.autoAdd) {
@@ -390,7 +400,7 @@ export class NovaCodeCLI {
         case 'web_search':
           const webResults = await this.webSearch.search(intent.query, { 
             maxResults: 3,
-            readFullContent: true  // Read full content like Claude Code
+            readFullContent: true  // Read full content with enhanced search
           });
           console.log(this.webSearch.formatResults(webResults, { showFullContent: true }));
           return true;
