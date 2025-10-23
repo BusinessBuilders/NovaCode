@@ -17,8 +17,16 @@ warnings.filterwarnings(
 warnings.filterwarnings("ignore", category=SyntaxWarning)
 
 
-from pydub import AudioSegment  # noqa
-from pydub.exceptions import CouldntDecodeError, CouldntEncodeError  # noqa
+try:
+    from pydub import AudioSegment  # noqa
+    from pydub.exceptions import CouldntDecodeError, CouldntEncodeError  # noqa
+    VOICE_ENABLED = True
+except (ImportError, ModuleNotFoundError):
+    # Voice features disabled due to missing dependencies
+    AudioSegment = None
+    CouldntDecodeError = Exception
+    CouldntEncodeError = Exception
+    VOICE_ENABLED = False
 
 try:
     import soundfile as sf
