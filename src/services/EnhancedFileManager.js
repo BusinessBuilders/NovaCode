@@ -36,31 +36,89 @@ export class EnhancedFileManager {
 
   // Start file watcher (Claude Code watches files in real-time)
   async startFileWatcher() {
-    console.log(chalk.blue('👁️  Starting file watcher (Claude Code style)...'));
+    console.log(chalk.blue('👁️  Starting smart file watcher...'));
     
     try {
-      this.watcher = chokidar.watch(this.rootDir, {
+      // Watch only source directories, not node_modules
+      const watchPaths = [
+        path.join(this.rootDir, 'src'),
+        path.join(this.rootDir, '*.js'),
+        path.join(this.rootDir, '*.ts'), 
+        path.join(this.rootDir, '*.json'),
+        path.join(this.rootDir, '*.md'),
+        path.join(this.rootDir, '*.yml'),
+        path.join(this.rootDir, '*.yaml')
+      ].filter(p => {
+        // Only watch paths that exist
+        try {
+          return fs.existsSync(p.includes('*') ? this.rootDir : p);
+        } catch {
+          return false;
+        }
+      });
+
+      // If no src directory, watch root but with heavy filtering
+      if (watchPaths.length === 0) {
+        watchPaths.push(this.rootDir);
+      }
+
+      this.watcher = chokidar.watch(watchPaths, {
         ignored: [
           '**/node_modules/**',
           '**/.git/**',
           '**/dist/**',
-          '**/build/**',
+          '**/build/**', 
           '**/.next/**',
-          '**/coverage/**'
+          '**/coverage/**',
+          '**/tmp/**',
+          '**/temp/**',
+          '**/.cache/**',
+          '**/logs/**',
+          '**/*.log',
+          '**/test/**' // Skip test directories for now
         ],
         persistent: true,
-        ignoreInitial: false
+        ignoreInitial: true,
+        depth: 5, // Limit depth
+        usePolling: false
       });
 
       this.watcher
         .on('add', (filePath) => this.handleFileAdded(filePath))
         .on('change', (filePath) => this.handleFileChanged(filePath))
         .on('unlink', (filePath) => this.handleFileRemoved(filePath))
-        .on('error', (error) => console.error(chalk.red(`File watcher error: ${error}`)));
+        .on('error', (error) => console.warn(chalk.yellow(`File watcher: ${error.message}`)));
 
-      console.log(chalk.green('✓ File watcher active'));
+      console.log(chalk.green(`✓ Smart file watcher active (${watchPaths.length} paths)`));
+
+      // Perform initial scan
+      setTimeout(async () => {
+        await this.performInitialScan();
+      }, 500);
+
     } catch (error) {
       console.error(chalk.red(`Failed to start file watcher: ${error.message}`));
+    }
+  }
+
+  async performInitialScan() {
+    console.log(chalk.gray('🔄 Performing initial project scan...'));
+    try {
+      const files = await this.discoverFiles();
+      let scanned = 0;
+      
+      for (const filePath of files.slice(0, 100)) { // Limit initial scan
+        const fileInfo = await this.analyzeFile(filePath);
+        if (fileInfo) {
+          this.fileIndex.set(filePath, fileInfo);
+          scanned++;
+        }
+      }
+      
+      this.updateFuseIndex();
+      console.log(chalk.green(`✓ Initial scan complete: ${scanned} files indexed`));
+    } catch (error) {
+      console.warn(chalk.yellow(`⚠️  Initial scan failed: ${error.message}`));
     }
   }
 
