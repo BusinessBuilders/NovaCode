@@ -209,6 +209,14 @@ export class NovaCodeCLI {
             console.log(chalk.gray('Actions: repos, prs, issues, search'));
           }
           return true;
+
+        case 'read':
+          if (args.length > 0) {
+            await this.handleReadUrl(args[0]);
+          } else {
+            console.log(chalk.red('Usage: /read <url>'));
+          }
+          return true;
           
         default:
           console.log(chalk.red(`Unknown command: /${command}`));
@@ -247,6 +255,7 @@ export class NovaCodeCLI {
     console.log(chalk.gray('  /web <query>   - Search the web'));
     console.log(chalk.gray('  /code <query>  - Search for code examples'));
     console.log(chalk.gray('  /docs <query>  - Search documentation'));
+    console.log(chalk.gray('  /read <url>    - Read full content from URL'));
     console.log(chalk.blue('\n🐙 GitHub Commands:'));
     console.log(chalk.gray('  /github repos <query>     - Search repositories'));
     console.log(chalk.gray('  /github prs <owner/repo>  - List pull requests'));
@@ -379,18 +388,27 @@ export class NovaCodeCLI {
     try {
       switch (intent.type) {
         case 'web_search':
-          const webResults = await this.webSearch.search(intent.query, { maxResults: 5 });
-          console.log(this.webSearch.formatResults(webResults));
+          const webResults = await this.webSearch.search(intent.query, { 
+            maxResults: 3,
+            readFullContent: true  // Read full content like Claude Code
+          });
+          console.log(this.webSearch.formatResults(webResults, { showFullContent: true }));
           return true;
 
         case 'code_search':
-          const codeResults = await this.webSearch.searchCode(intent.query, null, { maxResults: 5 });
-          console.log(this.webSearch.formatResults(codeResults));
+          const codeResults = await this.webSearch.searchCode(intent.query, null, { 
+            maxResults: 3,
+            readFullContent: true  // Read actual code examples
+          });
+          console.log(this.webSearch.formatResults(codeResults, { showFullContent: true }));
           return true;
 
         case 'docs_search':
-          const docsResults = await this.webSearch.searchDocs(intent.query, null, { maxResults: 5 });
-          console.log(this.webSearch.formatResults(docsResults));
+          const docsResults = await this.webSearch.searchDocs(intent.query, null, { 
+            maxResults: 3,
+            readFullContent: true  // Read full documentation
+          });
+          console.log(this.webSearch.formatResults(docsResults, { showFullContent: true }));
           return true;
 
         case 'github':
@@ -452,5 +470,15 @@ export class NovaCodeCLI {
   async handleCommandIntent(intent) {
     console.log(chalk.yellow(`⚡ Would execute: ${intent.command}`));
     console.log(chalk.gray('Command execution disabled for safety. Use /help for available commands.'));
+  }
+
+  async handleReadUrl(url) {
+    try {
+      console.log(chalk.blue(`📖 Reading content from: ${url}`));
+      const content = await this.webSearch.readUrl(url);
+      console.log(content);
+    } catch (error) {
+      console.error(chalk.red(`Read error: ${error.message}`));
+    }
   }
 }

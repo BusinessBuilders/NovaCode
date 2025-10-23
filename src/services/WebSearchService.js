@@ -1,12 +1,19 @@
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import chalk from 'chalk';
+import { ContentExtractionService } from './ContentExtractionService.js';
 
 export class WebSearchService {
   constructor(options = {}) {
     this.maxResults = options.maxResults || 5;
     this.timeout = options.timeout || 10000;
     // No API keys needed - use free scraping like Claude Code does
+    
+    // Initialize content extraction service (like Claude Code does)
+    this.contentExtractor = new ContentExtractionService({
+      timeout: this.timeout,
+      maxContentLength: 25000 // Reasonable limit for AI processing
+    });
   }
 
   async search(query, options = {}) {
@@ -14,7 +21,8 @@ export class WebSearchService {
       maxResults = this.maxResults,
       includeSummary = true,
       filterDomains = [],
-      excludeDomains = []
+      excludeDomains = [],
+      readFullContent = false // New option to read full content like Claude Code
     } = options;
 
     try {
@@ -36,9 +44,9 @@ export class WebSearchService {
         );
       }
 
-      // Add content summary if requested
-      if (includeSummary) {
-        results = await this.addContentSummaries(results);
+      // Read full content from top results (like Claude Code does)
+      if (readFullContent || includeSummary) {
+        results = await this.enhanceWithContent(results, readFullContent);
       }
 
       console.log(chalk.green(`✓ Found ${results.length} results`));
@@ -181,61 +189,67 @@ export class WebSearchService {
     }
   }
 
-  async addContentSummaries(results) {
-    const summariesPromises = results.map(async (result) => {
+  async enhanceWithContent(results, readFullContent = false) {
+    console.log(chalk.blue(`📖 Reading content from ${results.length} pages...`));
+    
+    const enhancedResults = [];
+    
+    for (const result of results) {
       try {
-        // Try to fetch and summarize page content
-        const content = await this.fetchPageContent(result.url);
-        if (content) {
-          result.summary = this.summarizeContent(content);
+        if (readFullContent) {
+          // Read full content like Claude Code does
+          const extraction = await this.contentExtractor.extractContent(result.url, {
+            format: 'markdown',
+            includeMetadata: true,
+            usePlaywright: this.contentExtractor.shouldUsePlaywright(result.url)
+          });
+          
+          if (extraction.content) {
+            enhancedResults.push({
+              ...result,
+              fullContent: extraction.content,
+              metadata: extraction.metadata,
+              readableText: extraction.content.slice(0, 1000) + '...',
+              contentLength: extraction.content.length,
+              extractionMethod: extraction.method
+            });
+          } else {
+            enhancedResults.push(result);
+          }
+        } else {
+          // Just get summary like before
+          const summary = await this.getContentSummary(result.url);
+          enhancedResults.push({
+            ...result,
+            summary
+          });
         }
-        return result;
       } catch (error) {
-        // Silently fail for individual pages
-        return result;
+        console.warn(chalk.yellow(`⚠️  Failed to read ${result.url}: ${error.message}`));
+        enhancedResults.push(result);
       }
-    });
-
-    return Promise.all(summariesPromises);
+    }
+    
+    return enhancedResults;
   }
 
-  async fetchPageContent(url) {
+  async getContentSummary(url) {
     try {
-      const response = await axios.get(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; NovaCode/1.0)'
-        },
-        timeout: 5000,
-        maxContentLength: 50000 // Limit content size
+      const extraction = await this.contentExtractor.extractContent(url, {
+        format: 'text',
+        includeMetadata: false
       });
-
-      const $ = cheerio.load(response.data);
       
-      // Remove script and style elements
-      $('script, style, nav, footer, aside').remove();
+      if (extraction.content) {
+        // Extract first few sentences as summary
+        const sentences = extraction.content.split(/[.!?]+/).filter(s => s.trim().length > 20);
+        return sentences.slice(0, 2).join('. ').slice(0, 300) + '...';
+      }
       
-      // Extract main content
-      const content = $('main, article, .content, #content, .post, .entry').text() || 
-                     $('body').text();
-      
-      return content.replace(/\s+/g, ' ').trim().slice(0, 2000); // Limit length
-      
+      return null;
     } catch (error) {
       return null;
     }
-  }
-
-  summarizeContent(content) {
-    // Simple extractive summarization
-    const sentences = content.split(/[.!?]+/).filter(s => s.trim().length > 20);
-    
-    // Take first few sentences and most informative ones
-    const summary = sentences
-      .slice(0, 3)
-      .join('. ')
-      .slice(0, 300);
-      
-    return summary + (summary.length === 300 ? '...' : '');
   }
 
   async searchCode(query, language = null, options = {}) {
@@ -275,7 +289,11 @@ export class WebSearchService {
   }
 
   formatResults(results, options = {}) {
-    const { maxSnippetLength = 150, showSource = true } = options;
+    const { 
+      maxSnippetLength = 150, 
+      showSource = true,
+      showFullContent = false 
+    } = options;
     
     if (results.length === 0) {
       return chalk.yellow('No search results found.');
@@ -294,15 +312,55 @@ export class WebSearchService {
         output += chalk.gray(`   ${snippet}\n`);
       }
       
-      if (result.summary) {
+      // Show full content if available (like Claude Code does)
+      if (showFullContent && result.fullContent) {
+        output += chalk.green('\n   📖 Full Content:\n');
+        const content = result.fullContent.length > 1000 
+          ? result.fullContent.slice(0, 1000) + '\n   ' + chalk.gray('[Content truncated - use /read command for full content]')
+          : result.fullContent;
+        output += chalk.white(`   ${content.replace(/\n/g, '\n   ')}\n`);
+      } else if (result.summary) {
         output += chalk.green(`   📄 ${result.summary}\n`);
       }
       
       if (showSource) {
-        output += chalk.gray(`   Source: ${result.source}\n`);
+        output += chalk.gray(`   Source: ${result.source}`);
+        if (result.extractionMethod) {
+          output += chalk.gray(` | Extracted via: ${result.extractionMethod}`);
+        }
+        output += '\n';
       }
     });
     
     return output;
+  }
+
+  // Method to read full content from a specific URL
+  async readUrl(url, options = {}) {
+    console.log(chalk.blue(`📖 Reading full content from: ${url}`));
+    
+    try {
+      const extraction = await this.contentExtractor.extractContent(url, {
+        format: 'markdown',
+        includeMetadata: true,
+        usePlaywright: this.contentExtractor.shouldUsePlaywright(url),
+        ...options
+      });
+      
+      return this.contentExtractor.formatExtractedContent(extraction, {
+        includeMetadata: true,
+        maxContentLength: 5000,
+        showSource: true
+      });
+      
+    } catch (error) {
+      return chalk.red(`❌ Failed to read content: ${error.message}`);
+    }
+  }
+
+  async close() {
+    if (this.contentExtractor) {
+      await this.contentExtractor.close();
+    }
   }
 }
