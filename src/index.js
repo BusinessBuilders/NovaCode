@@ -129,7 +129,7 @@ class NovaCode {
     async handleWebSearch(query) {
         console.log(chalk.blue(`🌐 Searching web for: ${query}`));
         try {
-            const results = await this.webSearch.searchAndExtract(query);
+            const results = await this.webSearch.search(query, { maxResults: 5 });
             console.log(chalk.green(`✅ Found ${results.length} relevant results`));
             results.forEach((result, index) => {
                 console.log(chalk.cyan(`${index + 1}. ${result.title}`));
@@ -161,7 +161,11 @@ class NovaCode {
             console.log(chalk.blue('🌐 Enhancing with web search...'));
             try {
                 const searchQuery = this.extractSearchQuery(request);
-                const webResults = await this.webSearch.searchAndExtract(searchQuery);
+                const webResults = await this.webSearch.search(searchQuery, { 
+                    maxResults: 3, 
+                    readFullContent: false,
+                    includeSummary: true 
+                });
                 webContext = this.formatWebContext(webResults);
             } catch (error) {
                 console.log(chalk.yellow('⚠️ Web search enhancement failed, continuing...'));
@@ -190,14 +194,17 @@ class NovaCode {
     }
 
     formatWebContext(webResults) {
-        return webResults.map(result => `${result.title}: ${result.content}`).join('\n\n');
+        if (!Array.isArray(webResults) || webResults.length === 0) return '';
+        return webResults.map(result => 
+            `${result.title || 'No title'}: ${result.content || result.snippet || 'No content'}`
+        ).join('\n\n');
     }
 
     buildEnhancedPrompt(originalRequest, files, webContext) {
         let prompt = originalRequest;
         
         if (files.length > 0) {
-            prompt += `\n\nRelevant files automatically included:\n${files.map(f => `- ${f}`).join('\n')}`;
+            prompt += `\n\nRelevant files automatically included:\n${files.map(f => `- ${f.path || f.relativePath || f.item?.path || f}`).join('\n')}`;
         }
         
         if (webContext) {

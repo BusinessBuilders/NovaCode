@@ -27,10 +27,18 @@ async function searchClaudeCodeNpmFiles() {
         filterDomains: ['github.com', 'npmjs.com', 'stackoverflow.com']
       });
 
-      console.log(searchService.formatResults(results, {
-        showFullContent: true,
-        maxSnippetLength: 200
-      }));
+      if (results && results.length > 0) {
+        console.log(chalk.green(`✓ Found ${results.length} results`));
+        results.forEach((result, i) => {
+          console.log(chalk.cyan(`\n${i+1}. ${result.title}`));
+          console.log(chalk.blue(`   ${result.url}`));
+          if (result.snippet) {
+            console.log(chalk.gray(`   ${result.snippet.slice(0, 200)}...`));
+          }
+        });
+      } else {
+        console.log(chalk.yellow('No results found'));
+      }
     }
 
   } catch (error) {

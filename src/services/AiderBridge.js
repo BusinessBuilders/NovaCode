@@ -59,35 +59,19 @@ export class AiderBridge {
         throw new Error('Aider backend not available. Please install aider first.');
       }
 
-      // Use virtual environment python if available
-      const pythonCmd = this.isAiderRepo ? 
-        path.join(this.aiderPath, 'venv', 'bin', 'python') : 
-        this.pythonPath;
-
       // Prepare the aider command
       const aiderArgs = [
-        '-m', 'aider.main',
+        '-m', 'aider.main',  // Run aider as module
+        '--auto-add',        // Use our new auto-add feature
         '--model', this.options.model || 'claude-3-5-sonnet-20241022',
-        '--yes-always',
-        '--no-show-model-warnings'
+        '--yes-always',      // Don't ask for confirmations in batch mode
       ];
 
-      // Add context files if they exist and are valid
-      const validFiles = [];
-      for (const file of contextFiles) {
-        if (typeof file === 'string' && file.trim()) {
-          const fullPath = path.isAbsolute(file) ? file : path.join(this.aiderPath, file);
-          try {
-            await fs.access(fullPath);
-            validFiles.push(fullPath);
-          } catch {
-            // File doesn't exist, skip it
-          }
-        }
-      }
-
-      if (validFiles.length > 0) {
-        aiderArgs.push(...validFiles);
+      // Add context files
+      if (contextFiles.length > 0) {
+        contextFiles.forEach(file => {
+          aiderArgs.push(file);
+        });
       }
 
       // Add the message
@@ -98,14 +82,10 @@ export class AiderBridge {
       }
 
       // Execute aider
-      const result = await execa(pythonCmd, aiderArgs, {
+      const result = await execa(this.pythonPath, aiderArgs, {
         cwd: this.aiderPath,
         stdio: 'pipe',
         timeout: 120000, // 2 minute timeout
-        env: { 
-          ...process.env,
-          PYTHONPATH: this.aiderPath
-        }
       });
 
       return this.formatAiderOutput(result.stdout);

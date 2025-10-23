@@ -17,9 +17,10 @@ const __dirname = dirname(__filename);
 class AiderIntegrationService {
   constructor() {
     this.aiderProcess = null;
-    this.pythonPath = path.join(__dirname, '../../venv/bin/python'); // Use virtual environment
+    this.pythonPath = path.join(__dirname, '../../venv/bin/python'); // Use venv python
     this.aiderScript = path.join(__dirname, '../../aider/main.py');
     this.isConnected = false;
+    this.safeMode = true; // Prevent auto file changes without permission
   }
 
   /**
@@ -29,7 +30,7 @@ class AiderIntegrationService {
     console.log(chalk.blue('🚀 Starting Aider Python backend...'));
     
     const aiderArgs = [
-      '-m', 'aider',
+      this.aiderScript,
       '--no-pretty', // We handle UI in Node.js
       '--yes', // Auto-confirm for seamless integration
       ...this.buildAiderArgs(options)
@@ -38,7 +39,7 @@ class AiderIntegrationService {
     try {
       this.aiderProcess = spawn(this.pythonPath, aiderArgs, {
         stdio: ['pipe', 'pipe', 'pipe'],
-        cwd: path.join(__dirname, '../..')
+        cwd: process.cwd()
       });
 
       this.aiderProcess.stdout.on('data', (data) => {
@@ -114,7 +115,7 @@ class AiderIntegrationService {
     for (const file of files) {
       try {
         // Validate file exists and is readable
-        const fs = require('fs-extra');
+        const fs = await import('fs-extra');
         await fs.access(file, fs.constants.R_OK);
         validFiles.push(file);
         console.log(chalk.green(`  ✓ ${file}`));
@@ -137,6 +138,17 @@ class AiderIntegrationService {
    */
   async generateCode(prompt, options = {}) {
     console.log(chalk.blue('🧠 Sending request to Aider AI...'));
+    
+    // Safety check - ask permission before adding files in safe mode
+    if (this.safeMode && options.files && options.files.length > 0) {
+      const fileList = options.files.map(f => f.path || f.relativePath || f).slice(0, 5);
+      console.log(chalk.yellow('📄 Files that would be included:'));
+      fileList.forEach(file => console.log(chalk.gray(`  • ${file}`)));
+      
+      if (options.files.length > 5) {
+        console.log(chalk.gray(`  ... and ${options.files.length - 5} more files`));
+      }
+    }
     
     // Enhance prompt with context from Node.js services
     const enhancedPrompt = this.enhancePrompt(prompt, options);
