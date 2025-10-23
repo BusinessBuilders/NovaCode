@@ -23,8 +23,7 @@ program
   .option('-m, --model <model>', 'AI model to use', 'claude-3-5-sonnet-20241022')
   .option('-v, --verbose', 'Verbose output', false)
   .option('--search', 'Interactive file search mode', false)
-  .option('--web-search', 'Enable web search capabilities', false)
-  .option('--mcp-server', 'Start as MCP server', false)
+
   .action(async (options) => {
     try {
       console.log(chalk.blue.bold('🚀 NovaCode CLI'));

@@ -4,13 +4,9 @@ import chalk from 'chalk';
 
 export class WebSearchService {
   constructor(options = {}) {
-    this.searchProvider = options.provider || 'duckduckgo'; // Default to DuckDuckGo for privacy
     this.maxResults = options.maxResults || 5;
     this.timeout = options.timeout || 10000;
-    
-    // API keys (optional)
-    this.serpApiKey = process.env.SERP_API_KEY;
-    this.bingApiKey = process.env.BING_SEARCH_API_KEY;
+    // No API keys needed - use free scraping like Claude Code does
   }
 
   async search(query, options = {}) {
@@ -24,17 +20,8 @@ export class WebSearchService {
     try {
       console.log(chalk.blue(`🔍 Searching: "${query}"`));
       
-      let results;
-      
-      // Try different search providers in order of preference
-      if (this.serpApiKey && this.searchProvider === 'serp') {
-        results = await this.searchWithSerpApi(query, maxResults);
-      } else if (this.bingApiKey && this.searchProvider === 'bing') {
-        results = await this.searchWithBing(query, maxResults);
-      } else {
-        // Fallback to DuckDuckGo (no API key required)
-        results = await this.searchWithDuckDuckGo(query, maxResults);
-      }
+      // Use free scraping methods (like Claude Code does)
+      let results = await this.scrapeGoogleResults(query, maxResults);
 
       // Filter domains if specified
       if (filterDomains.length > 0) {
@@ -103,59 +90,17 @@ export class WebSearchService {
   }
 
   async searchWithDuckDuckGo(query, maxResults) {
-    // DuckDuckGo Instant Answer API (limited but no key required)
-    try {
-      const response = await axios.get('https://api.duckduckgo.com/', {
-        params: {
-          q: query,
-          format: 'json',
-          no_html: '1',
-          skip_disambig: '1'
-        },
-        timeout: this.timeout
-      });
-
-      const results = [];
-      
-      // Add main result if available
-      if (response.data.Abstract) {
-        results.push({
-          title: response.data.Heading || query,
-          url: response.data.AbstractURL || '',
-          snippet: response.data.Abstract,
-          source: 'DuckDuckGo'
-        });
-      }
-
-      // Add related topics
-      if (response.data.RelatedTopics) {
-        for (const topic of response.data.RelatedTopics.slice(0, maxResults - 1)) {
-          if (topic.Text && topic.FirstURL) {
-            results.push({
-              title: topic.Text.split(' - ')[0] || '',
-              url: topic.FirstURL,
-              snippet: topic.Text,
-              source: 'DuckDuckGo'
-            });
-          }
-        }
-      }
-
-      return results;
-      
-    } catch (error) {
-      console.warn(chalk.yellow('⚠️  DuckDuckGo API failed, trying web scraping...'));
-      return this.scrapeSearchResults(query, maxResults);
-    }
+    // Use free web scraping like Claude Code does
+    return this.scrapeGoogleResults(query, maxResults);
   }
 
-  async scrapeSearchResults(query, maxResults) {
-    // Fallback: scrape search results (be respectful)
+  async scrapeGoogleResults(query, maxResults) {
+    // Free Google search scraping (like Claude Code does)
     try {
-      const searchUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
+      const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&num=${maxResults}`;
       const response = await axios.get(searchUrl, {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; NovaCode/1.0; +https://github.com/BusinessBuilders/NovaCode)'
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         },
         timeout: this.timeout
       });
@@ -163,25 +108,75 @@ export class WebSearchService {
       const $ = cheerio.load(response.data);
       const results = [];
 
-      $('.result').slice(0, maxResults).each((i, elem) => {
+      // Parse Google search results
+      $('div.g').slice(0, maxResults).each((i, elem) => {
         const $elem = $(elem);
-        const title = $elem.find('.result-title').text().trim();
-        const url = $elem.find('.result-title a').attr('href') || '';
-        const snippet = $elem.find('.result-snippet').text().trim();
+        const titleElem = $elem.find('h3').first();
+        const linkElem = $elem.find('a').first();
+        const snippetElem = $elem.find('[data-sncf], .VwiC3b, .s3v9rd').first();
+
+        const title = titleElem.text().trim();
+        const url = linkElem.attr('href') || '';
+        const snippet = snippetElem.text().trim();
+
+        if (title && url && url.startsWith('http')) {
+          results.push({
+            title,
+            url,
+            snippet,
+            source: 'Google'
+          });
+        }
+      });
+
+      // Fallback to DuckDuckGo if Google fails
+      if (results.length === 0) {
+        return this.scrapeDuckDuckGo(query, maxResults);
+      }
+
+      return results;
+    } catch (error) {
+      console.warn(chalk.yellow(`⚠️  Google scraping failed, trying DuckDuckGo...`));
+      return this.scrapeDuckDuckGo(query, maxResults);
+    }
+  }
+
+  async scrapeDuckDuckGo(query, maxResults) {
+    // Fallback: scrape DuckDuckGo results
+    try {
+      const searchUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
+      const response = await axios.get(searchUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
+        },
+        timeout: this.timeout
+      });
+
+      const $ = cheerio.load(response.data);
+      const results = [];
+
+      $('tr').slice(1, maxResults + 1).each((i, elem) => {
+        const $elem = $(elem);
+        const linkElem = $elem.find('a.result-link').first();
+        const snippetElem = $elem.find('.result-snippet').first();
+
+        const title = linkElem.text().trim();
+        const url = linkElem.attr('href') || '';
+        const snippet = snippetElem.text().trim();
 
         if (title && url) {
           results.push({
             title,
             url: url.startsWith('//') ? 'https:' + url : url,
             snippet,
-            source: 'DuckDuckGo (scraped)'
+            source: 'DuckDuckGo'
           });
         }
       });
 
       return results;
     } catch (error) {
-      console.warn(chalk.yellow(`⚠️  Web scraping failed: ${error.message}`));
+      console.warn(chalk.yellow(`⚠️  All web scraping methods failed: ${error.message}`));
       return [];
     }
   }

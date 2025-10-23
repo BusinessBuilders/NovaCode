@@ -7,6 +7,7 @@ import { AutoCompleter } from './services/AutoCompleter.js';
 import { WebSearchService } from './services/WebSearchService.js';
 import { GitHubService } from './services/GitHubService.js';
 import { MCPService } from './services/MCPService.js';
+import { IntentDetector } from './services/IntentDetector.js';
 import path from 'path';
 import fs from 'fs/promises';
 
@@ -32,6 +33,7 @@ export class NovaCodeCLI {
     this.webSearch = new WebSearchService();
     this.githubService = new GitHubService();
     this.mcpService = this.options.mcpServer ? new MCPService({ rootDir: this.options.dir }) : null;
+    this.intentDetector = new IntentDetector();
     
     this.currentFiles = new Set();
     this.isRunning = true;
@@ -107,6 +109,13 @@ export class NovaCodeCLI {
         });
 
         if (await this.handleCommands(userInput)) {
+          continue;
+        }
+
+        // Auto-detect intent and handle accordingly
+        const intent = this.intentDetector.detectIntent(userInput);
+        
+        if (await this.handleIntent(intent)) {
           continue;
         }
 
@@ -359,5 +368,89 @@ export class NovaCodeCLI {
     } catch (error) {
       console.error(chalk.red(`GitHub error: ${error.message}`));
     }
+  }
+
+  async handleIntent(intent) {
+    const response = this.intentDetector.formatIntentResponse(intent);
+    if (response) {
+      console.log(chalk.cyan(response));
+    }
+
+    try {
+      switch (intent.type) {
+        case 'web_search':
+          const webResults = await this.webSearch.search(intent.query, { maxResults: 5 });
+          console.log(this.webSearch.formatResults(webResults));
+          return true;
+
+        case 'code_search':
+          const codeResults = await this.webSearch.searchCode(intent.query, null, { maxResults: 5 });
+          console.log(this.webSearch.formatResults(codeResults));
+          return true;
+
+        case 'docs_search':
+          const docsResults = await this.webSearch.searchDocs(intent.query, null, { maxResults: 5 });
+          console.log(this.webSearch.formatResults(docsResults));
+          return true;
+
+        case 'github':
+          await this.handleGitHubIntent(intent);
+          return true;
+
+        case 'file':
+          await this.handleFileIntent(intent);
+          return true;
+
+        case 'command_execution':
+          await this.handleCommandIntent(intent);
+          return true;
+
+        case 'conversation':
+          // Let it fall through to normal aider processing
+          return false;
+
+        default:
+          return false;
+      }
+    } catch (error) {
+      console.error(chalk.red(`Intent handling error: ${error.message}`));
+      return false;
+    }
+  }
+
+  async handleGitHubIntent(intent) {
+    switch (intent.action) {
+      case 'search_repos':
+        const results = await this.githubService.searchRepositories(intent.query, { per_page: 5 });
+        console.log(this.githubService.formatRepositories(results));
+        break;
+      case 'list_prs':
+        console.log(chalk.yellow('Please specify repository: /github prs <owner/repo>'));
+        break;
+      case 'list_issues':
+        console.log(chalk.yellow('Please specify repository: /github issues <owner/repo>'));
+        break;
+      default:
+        const repos = await this.githubService.searchRepositories(intent.query, { per_page: 5 });
+        console.log(this.githubService.formatRepositories(repos));
+    }
+  }
+
+  async handleFileIntent(intent) {
+    try {
+      if (await this.fileManager.exists(intent.target)) {
+        this.addFile(intent.target);
+        console.log(chalk.green(`📁 Added ${intent.target} to context for analysis`));
+      } else {
+        console.log(chalk.yellow(`File not found: ${intent.target}`));
+      }
+    } catch (error) {
+      console.error(chalk.red(`File error: ${error.message}`));
+    }
+  }
+
+  async handleCommandIntent(intent) {
+    console.log(chalk.yellow(`⚡ Would execute: ${intent.command}`));
+    console.log(chalk.gray('Command execution disabled for safety. Use /help for available commands.'));
   }
 }
