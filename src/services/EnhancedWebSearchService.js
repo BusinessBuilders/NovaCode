@@ -1,7 +1,4 @@
-import googleIt from 'google-it';
-import { CheerioCrawler } from 'crawlee';
 import got from 'got';
-import fetch from 'node-fetch';
 import chalk from 'chalk';
 import { ContentExtractionService } from './ContentExtractionService.js';
 
@@ -16,21 +13,6 @@ export class EnhancedWebSearchService {
       timeout: this.timeout,
       maxContentLength: 25000
     });
-
-    // Initialize crawler for robust scraping
-    this.crawler = new CheerioCrawler({
-      maxRequestsPerCrawl: this.maxResults * 2,
-      requestHandlerTimeoutSecs: 30,
-      maxRequestRetries: 2,
-      requestHandler: async ({ request, $ }) => {
-        // This will be used for crawling search results
-        return {
-          url: request.url,
-          title: $('title').text(),
-          content: $('body').text().slice(0, 1000)
-        };
-      },
-    });
   }
 
   async search(query, options = {}) {
@@ -42,11 +24,11 @@ export class EnhancedWebSearchService {
       readFullContent = false
     } = options;
 
+    console.log(chalk.blue(`🔍 Direct Google Search: "${query}"`));
+    
     try {
-      console.log(chalk.blue(`🔍 Searching Google: "${query}"`));
-      
-      // Use google-it for direct Google search (no redirects!)
-      const googleResults = await this.searchWithGoogleIt(query, maxResults);
+      // Use direct Google scraping (most reliable method)
+      const googleResults = await this.scrapeGoogleWithGot(query, maxResults);
       
       // Filter domains if specified
       let results = this.filterResults(googleResults, filterDomains, excludeDomains);
@@ -61,148 +43,73 @@ export class EnhancedWebSearchService {
 
     } catch (error) {
       console.error(chalk.red(`❌ Search failed: ${error.message}`));
-      
-      // Fallback to alternative search methods
-      console.log(chalk.yellow('🔄 Trying fallback search methods...'));
-      return await this.fallbackSearch(query, maxResults);
+      throw error; // Don't hide errors with fallbacks
     }
-  }
-
-  async searchWithGoogleIt(query, maxResults) {
-    try {
-      const options = {
-        query: query,
-        limit: maxResults,
-        'user-agent': this.userAgent,
-        // Fix the includeSites issue
-        includeSites: [],
-        excludeSites: [],
-        requestTimeout: this.timeout
-      };
-
-      const results = await googleIt(options);
-      
-      return results.map(result => ({
-        title: result.title || 'No Title',
-        url: result.link || result.url,
-        snippet: result.snippet || '',
-        source: 'Google'
-      }));
-
-    } catch (error) {
-      console.warn(chalk.yellow(`⚠️  Google-it failed: ${error.message}`));
-      throw error;
-    }
-  }
-
-  async fallbackSearch(query, maxResults) {
-    // Fallback 1: Try manual Google scraping with Got
-    try {
-      console.log(chalk.blue('🔄 Fallback: Manual Google scraping...'));
-      return await this.scrapeGoogleWithGot(query, maxResults);
-    } catch (error) {
-      console.warn(chalk.yellow(`⚠️  Got scraping failed: ${error.message}`));
-    }
-
-    // Fallback 2: Try Bing search
-    try {
-      console.log(chalk.blue('🔄 Fallback: Bing search...'));
-      return await this.searchBing(query, maxResults);
-    } catch (error) {
-      console.warn(chalk.yellow(`⚠️  Bing search failed: ${error.message}`));
-    }
-
-    // Fallback 3: Return empty results with helpful message
-    console.log(chalk.yellow('⚠️  All search methods failed'));
-    return [{
-      title: 'Search Failed',
-      url: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
-      snippet: 'Unable to perform web search. Please check your internet connection.',
-      source: 'Error'
-    }];
   }
 
   async scrapeGoogleWithGot(query, maxResults) {
-    const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&num=${maxResults}`;
+    const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&num=${maxResults}&hl=en`;
+    
+    console.log(chalk.gray(`🌐 Direct Google search: ${searchUrl}`));
     
     const response = await got(searchUrl, {
       headers: {
-        'User-Agent': this.userAgent,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-        'Accept-Encoding': 'gzip, deflate',
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Accept-Encoding': 'gzip, deflate, br',
         'Connection': 'keep-alive',
+        'Upgrade-Insecure-Requests': '1',
+        'Cache-Control': 'max-age=0'
       },
       timeout: {
         request: this.timeout
+      },
+      retry: {
+        limit: 2,
+        methods: ['GET']
       }
     });
 
-    // Parse results with Cheerio (loaded via Crawlee)
+    // Parse results with Cheerio
     const { load } = await import('cheerio');
     const $ = load(response.body);
     const results = [];
 
-    // Parse Google search results
-    $('div.g').slice(0, maxResults).each((i, elem) => {
+    // Parse Google search results (updated selectors)
+    $('.g, .tF2Cxc').slice(0, maxResults).each((i, elem) => {
       const $elem = $(elem);
+      
+      // Try different selectors for title and link
       const titleElem = $elem.find('h3').first();
-      const linkElem = $elem.find('a').first();
-      const snippetElem = $elem.find('[data-sncf], .VwiC3b, .s3v9rd').first();
+      const linkElem = $elem.find('a[href]').first();
+      const snippetElem = $elem.find('.VwiC3b, .s3v9rd, .yXK7lf').first();
 
       const title = titleElem.text().trim();
-      const url = linkElem.attr('href') || '';
+      let url = linkElem.attr('href') || '';
       const snippet = snippetElem.text().trim();
+
+      // Clean up URL (remove Google redirect)
+      if (url.startsWith('/url?q=')) {
+        url = url.split('/url?q=')[1].split('&')[0];
+        url = decodeURIComponent(url);
+      }
 
       if (title && url && url.startsWith('http')) {
         results.push({
           title,
           url,
           snippet,
-          source: 'Google (Got)'
+          source: 'Google'
         });
       }
     });
 
-    return results;
-  }
+    if (results.length === 0) {
+      throw new Error('No results found - Google may be blocking requests or selectors need updating');
+    }
 
-  async searchBing(query, maxResults) {
-    const searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=${maxResults}`;
-    
-    const response = await fetch(searchUrl, {
-      headers: {
-        'User-Agent': this.userAgent,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      timeout: this.timeout
-    });
-
-    const html = await response.text();
-    const { load } = await import('cheerio');
-    const $ = load(html);
-    const results = [];
-
-    // Parse Bing search results
-    $('.b_algo').slice(0, maxResults).each((i, elem) => {
-      const $elem = $(elem);
-      const titleElem = $elem.find('h2 a').first();
-      const snippetElem = $elem.find('.b_caption p').first();
-
-      const title = titleElem.text().trim();
-      const url = titleElem.attr('href') || '';
-      const snippet = snippetElem.text().trim();
-
-      if (title && url) {
-        results.push({
-          title,
-          url,
-          snippet,
-          source: 'Bing'
-        });
-      }
-    });
-
+    console.log(chalk.cyan(`📊 Parsed ${results.length} search results`));
     return results;
   }
 
@@ -315,7 +222,7 @@ export class EnhancedWebSearchService {
       return chalk.yellow('No search results found.');
     }
 
-    let output = chalk.blue.bold('\n🔍 Enhanced Search Results:\n');
+    let output = chalk.blue.bold('\n🔍 Search Results (Direct Google):\n');
     
     results.forEach((result, index) => {
       output += chalk.cyan(`\n${index + 1}. ${result.title}\n`);
@@ -370,7 +277,7 @@ export class EnhancedWebSearchService {
       });
       
     } catch (error) {
-      return chalk.red(`❌ Failed to read content: ${error.message}`);
+      throw new Error(`Failed to read content: ${error.message}`);
     }
   }
 
@@ -378,6 +285,5 @@ export class EnhancedWebSearchService {
     if (this.contentExtractor) {
       await this.contentExtractor.close();
     }
-    // Don't call crawler.teardown() as it's not properly initialized
   }
 }
