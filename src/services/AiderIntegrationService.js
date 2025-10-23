@@ -30,7 +30,7 @@ class AiderIntegrationService {
     console.log(chalk.blue('🚀 Starting Aider Python backend...'));
     
     const aiderArgs = [
-      this.aiderScript,
+      '-m', 'aider', // Run as module to fix import issues
       '--no-pretty', // We handle UI in Node.js
       '--yes', // Auto-confirm for seamless integration
       ...this.buildAiderArgs(options)
