@@ -17,7 +17,7 @@ const __dirname = dirname(__filename);
 class AiderIntegrationService {
   constructor() {
     this.aiderProcess = null;
-    this.pythonPath = 'python3'; // or specific path
+    this.pythonPath = path.join(__dirname, '../../venv/bin/python'); // Use virtual environment
     this.aiderScript = path.join(__dirname, '../../aider/main.py');
     this.isConnected = false;
   }
@@ -29,7 +29,7 @@ class AiderIntegrationService {
     console.log(chalk.blue('🚀 Starting Aider Python backend...'));
     
     const aiderArgs = [
-      this.aiderScript,
+      '-m', 'aider',
       '--no-pretty', // We handle UI in Node.js
       '--yes', // Auto-confirm for seamless integration
       ...this.buildAiderArgs(options)
@@ -38,7 +38,7 @@ class AiderIntegrationService {
     try {
       this.aiderProcess = spawn(this.pythonPath, aiderArgs, {
         stdio: ['pipe', 'pipe', 'pipe'],
-        cwd: process.cwd()
+        cwd: path.join(__dirname, '../..')
       });
 
       this.aiderProcess.stdout.on('data', (data) => {

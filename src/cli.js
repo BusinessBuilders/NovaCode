@@ -135,9 +135,11 @@ export class NovaCodeCLI {
         }
 
         // Send to Aider backend
+        console.log(chalk.gray('🤖 Processing with Aider backend...'));
         const response = await this.aiderBridge.sendMessage(userInput, Array.from(this.currentFiles));
         
-        // Display response with syntax highlighting
+        // Display response
+        console.log(chalk.cyan('🧠 Sending request to Aider AI...'));
         this.displayResponse(response);
 
       } catch (error) {
@@ -238,13 +240,28 @@ export class NovaCodeCLI {
   }
 
   async autoAddMentionedFiles(input) {
-    const mentionedFiles = await this.fileManager.findMentionedFiles(input);
+    // Claude Code style auto-discovery
+    console.log(chalk.gray('🔍 Finding relevant files for context: ') + chalk.white(`"${input}"`));
     
-    for (const file of mentionedFiles) {
+    const relevantFiles = await this.fileManager.findRelevantFiles(input);
+    const addedFiles = [];
+    
+    for (const file of relevantFiles.slice(0, 20)) { // Limit to 20 most relevant
       if (!this.currentFiles.has(file)) {
         this.currentFiles.add(file);
-        console.log(chalk.green(`✓ Auto-added ${file}`));
+        addedFiles.push(file);
       }
+    }
+    
+    if (addedFiles.length > 0) {
+      console.log(chalk.green(`✓ Found ${addedFiles.length} relevant files`));
+      if (this.options.verbose) {
+        addedFiles.forEach(file => {
+          console.log(chalk.gray(`   ✅ ${path.relative(this.options.dir, file)}`));
+        });
+      }
+    } else {
+      console.log(chalk.yellow('✓ No new relevant files found'));
     }
   }
 
