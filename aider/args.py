@@ -763,6 +763,12 @@ def get_parser(default_config_files, git_root):
         default=None,
     )
     group.add_argument(
+        "--auto-add",
+        action="store_true",
+        help="Automatically add files mentioned in chat without asking for confirmation (Claude/Copilot mode)",
+        default=True,
+    )
+    group.add_argument(
         "-v",
         "--verbose",
         action="store_true",

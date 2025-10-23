@@ -338,6 +338,7 @@ class Coder:
         file_watcher=None,
         auto_copy_context=False,
         auto_accept_architect=True,
+        auto_add_files=True,
     ):
         # Fill in a dummy Analytics if needed, but it is never .enable()'d
         self.analytics = analytics if analytics is not None else Analytics()
@@ -352,6 +353,7 @@ class Coder:
 
         self.auto_copy_context = auto_copy_context
         self.auto_accept_architect = auto_accept_architect
+        self.auto_add_files = auto_add_files
 
         self.ignore_mentions = ignore_mentions
         if not self.ignore_mentions:
@@ -1712,6 +1714,8 @@ class Coder:
             ]
 
     def get_file_mentions(self, content, ignore_current=False):
+        import re
+        
         words = set(word for word in content.split())
 
         # drop sentence punctuation from the end
@@ -1720,6 +1724,25 @@ class Coder:
         # strip away all kinds of quotes
         quotes = "\"'`*_"
         words = set(word.strip(quotes) for word in words)
+        
+        # Enhanced file detection patterns (Claude/Copilot style)
+        file_patterns = []
+        
+        # Extract file paths with common patterns
+        path_patterns = [
+            r'[^\s"\'`]+\.[a-zA-Z0-9]+(?:/[^\s"\'`]*)?',  # file.ext or file.ext/path
+            r'[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+',           # dir/file
+            r'\./[^\s"\'`]+',                              # ./relative/path
+            r'src/[^\s"\'`]+',                             # src/ paths
+            r'test[s]?/[^\s"\'`]+',                        # test/ paths
+            r'lib/[^\s"\'`]+',                             # lib/ paths
+            r'config/[^\s"\'`]+',                          # config/ paths
+        ]
+        
+        for pattern in path_patterns:
+            matches = re.findall(pattern, content)
+            for match in matches:
+                words.add(match.strip('.,!?:;'))
 
         if ignore_current:
             addable_rel_fnames = self.get_all_relative_files()
@@ -1734,11 +1757,20 @@ class Coder:
 
         mentioned_rel_fnames = set()
         fname_to_rel_fnames = {}
+        
         for rel_fname in addable_rel_fnames:
             normalized_rel_fname = rel_fname.replace("\\", "/")
             normalized_words = set(word.replace("\\", "/") for word in words)
+            
+            # Check for exact path matches
             if normalized_rel_fname in normalized_words:
                 mentioned_rel_fnames.add(rel_fname)
+            
+            # Check for partial path matches (e.g., "utils/helper.py" matches "helper.py")
+            for word in normalized_words:
+                if word in normalized_rel_fname or normalized_rel_fname.endswith(word):
+                    if '.' in word:  # Only if it looks like a filename
+                        mentioned_rel_fnames.add(rel_fname)
 
             fname = os.path.basename(rel_fname)
 
@@ -1767,15 +1799,28 @@ class Coder:
             return
 
         added_fnames = []
-        group = ConfirmGroup(new_mentions)
-        for rel_fname in sorted(new_mentions):
-            if self.io.confirm_ask(
-                "Add file to the chat?", subject=rel_fname, group=group, allow_never=True
-            ):
-                self.add_rel_fname(rel_fname)
-                added_fnames.append(rel_fname)
-            else:
-                self.ignore_mentions.add(rel_fname)
+        
+        if self.auto_add_files:
+            # Auto-add mode: add files without confirmation (Claude/Copilot style)
+            for rel_fname in sorted(new_mentions):
+                try:
+                    self.add_rel_fname(rel_fname)
+                    added_fnames.append(rel_fname)
+                    self.io.tool_output(f"Auto-added {rel_fname} to chat")
+                except Exception as e:
+                    self.io.tool_warning(f"Could not auto-add {rel_fname}: {e}")
+                    self.ignore_mentions.add(rel_fname)
+        else:
+            # Traditional mode: ask for confirmation
+            group = ConfirmGroup(new_mentions)
+            for rel_fname in sorted(new_mentions):
+                if self.io.confirm_ask(
+                    "Add file to the chat?", subject=rel_fname, group=group, allow_never=True
+                ):
+                    self.add_rel_fname(rel_fname)
+                    added_fnames.append(rel_fname)
+                else:
+                    self.ignore_mentions.add(rel_fname)
 
         if added_fnames:
             return prompts.added_files.format(fnames=", ".join(added_fnames))
